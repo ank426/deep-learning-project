@@ -1,0 +1,57 @@
+# Train a world model (dynamics + reward + value).
+#   uv run python scripts/train.py --repr r1   (~1 min)
+#   uv run python scripts/train.py --repr r2   (~2 min on gpu)
+# Saves results/models/<name>.pt and a .json with the validation losses.
+
+import argparse
+import json
+from dataclasses import asdict
+
+import torch
+
+from proj.data import load_transitions, split_episodes
+from proj.models import WorldModel, save_checkpoint
+from proj.representations import DEVICE, MODELS_DIR, raw_dataset_z
+from proj.training import TrainConfig, train_world_model
+
+HIDDEN = {"r1": 256, "r2": 1024}
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--repr", choices=list(HIDDEN), required=True)
+    p.add_argument("--features", choices=["mean", "grid"], default="mean")
+    p.add_argument("--steps", type=int, default=TrainConfig.steps)
+    p.add_argument("--name", help="checkpoint name, defaults to the repr name")
+    p.add_argument("--seed", type=int, default=0)
+    args = p.parse_args()
+    name = args.name or args.repr
+    torch.manual_seed(args.seed)
+
+    data = load_transitions()
+    a = torch.from_numpy(data["actions"]).float().to(DEVICE)
+    r = torch.from_numpy(data["rewards"]).float().to(DEVICE)
+    train_eps, val_eps = (torch.from_numpy(i) for i in split_episodes(len(a)))
+    cfg = TrainConfig(steps=args.steps)
+    meta = {"repr": args.repr, "hidden": HIDDEN[args.repr], "config": asdict(cfg)}
+
+    # normalize with stats from the training episodes only
+    z_raw = torch.from_numpy(raw_dataset_z(args.repr, args.features))
+    flat_train = z_raw[train_eps].flatten(0, 1)
+    z_mean, z_std = flat_train.mean(0), flat_train.std(0).clamp_min(1e-6)
+    z_dim = z_raw.shape[-1]
+    model = WorldModel(z_dim, z_mean, z_std, hidden=HIDDEN[args.repr]).to(DEVICE)
+    z = model.normalize(z_raw.to(DEVICE))
+    out = train_world_model(model, z, a, r, train_eps, val_eps, cfg, seed=args.seed)
+    if args.repr == "r2":
+        meta["features"] = args.features
+
+    meta["z_dim"] = int(z_dim)
+    meta["n_params"] = sum(p.numel() for p in model.parameters())
+    save_checkpoint(MODELS_DIR / f"{name}.pt", meta, state_dict=model)
+    (MODELS_DIR / f"{name}.json").write_text(json.dumps({**meta, **out}, indent=2))
+    print(f"saved {MODELS_DIR / name}.pt ({meta['n_params'] / 1e6:.2f}M params)")
+
+
+if __name__ == "__main__":
+    main()
