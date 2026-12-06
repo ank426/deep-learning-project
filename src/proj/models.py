@@ -66,6 +66,31 @@ class WorldModel(nn.Module):
         return self.dynamics(z, a), self.reward(z, a)
 
 
+class GoalDistance(nn.Module):
+    # goal-conditioned value V(z, g) <= 0, in discounted steps: a k-step path has
+    # V = -(1 - gamma^k) / (1 - gamma). distance() is -V, which is what the planner uses.
+    def __init__(self, z_dim, hidden=512, layers=3, scale=10.0):
+        super().__init__()
+        self.net = mlp(2 * z_dim, 1, hidden, layers)
+        self.scale = scale
+
+    def forward(self, z, g):
+        z, g = torch.broadcast_tensors(z, g)
+        return -self.scale * nn.functional.softplus(self.net(torch.cat([z, g], -1)).squeeze(-1))
+
+    def distance(self, z, g):
+        return -self(z, g)
+
+    def distance_to(self, g):
+        # for a fixed goal, precompute the goal's part of the first layer so planning
+        # doesn't have to concat g onto every imagined state
+        first, rest = self.net[0], self.net[1:]
+        d = g.shape[-1]
+        w_z = first.weight[:, :d]
+        offset = g @ first.weight[:, d:].T + first.bias
+        return lambda z: self.scale * nn.functional.softplus(rest(z @ w_z.T + offset).squeeze(-1))
+
+
 # checkpoints are one file: {"meta": dict, <name>: state_dict, ...}
 
 
@@ -89,3 +114,8 @@ def world_model_from(ckpt, device):
     z_dim = ckpt["meta"]["z_dim"]
     wm = WorldModel(z_dim, torch.zeros(z_dim), torch.ones(z_dim), ckpt["meta"]["hidden"])
     return restore(wm, ckpt["state_dict"], device)
+
+
+def goal_distance_from(ckpt, device):
+    net = GoalDistance(ckpt["meta"]["z_dim"], **ckpt["meta"]["net"])
+    return restore(net, ckpt["state_dict"], device)

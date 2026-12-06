@@ -49,6 +49,10 @@ class Representation:
         self.wm = world_model_from(self._ckpt, self.device)
         self.goal_spaces = {}  # name -> fn(z) giving the features we measure goal distance in
 
+    @property
+    def distance_ckpt(self):
+        return self.ckpt.with_name(f"{self.ckpt.stem}_dist.pt")
+
     def reset(self, env):
         pass
 
@@ -95,7 +99,7 @@ class R1LearnedState(Representation):
 
 
 class R0TrueDynamics(R1LearnedState):
-    # same as r1 but uses the real physics (still loads r1.pt for the value head)
+    # same as r1 but uses the real physics (still loads r1.pt for the value / distance heads)
     device = "cpu"  # tensors are tiny, cpu is faster
 
     def step(self, z, a):
@@ -129,6 +133,7 @@ class ClipRepresentation(Representation):
 
 class R2LearnedVJEPA(ClipRepresentation):
     default_ckpt = "r2.pt"
+    WHITEN_DIMS = 64
 
     def __init__(self, ckpt=None):
         super().__init__(ckpt)
@@ -136,6 +141,7 @@ class R2LearnedVJEPA(ClipRepresentation):
         # probe_* spaces use state labels, they're just for analysis
         self.goal_spaces = {
             "vjepa": self.wm.denormalize,
+            "vjepa_white": lambda z: z @ self._whitener[0] + self._whitener[1],
             "probe_angle": lambda z: state_features(self.state(z), "angle"),
             "probe_trig": lambda z: state_features(self.state(z), "trig"),
         }
@@ -164,12 +170,27 @@ class R2LearnedVJEPA(ClipRepresentation):
     def state(self, z):
         return targets_to_state(self._probe(self.wm.denormalize(z)))
 
+    @cached_property
+    def _whitener(self):
+        # normalization + whitening folded into z @ w + b
+        mean, proj = pca_whitener(self._raw_dataset.flatten(0, 1), self.WHITEN_DIMS)
+        return self.wm.z_std[:, None] * proj, (self.wm.z_mean - mean) @ proj
+
     def goal(self, space):
         if space.startswith("probe_"):
             # use the exact upright state, the probe is a bit off
             upright = torch.tensor(UPRIGHT_STATE, device=self.device)
             return state_features(upright, space.removeprefix("probe_"))
         return self.goal_features(self.goal_z(), space)
+
+
+def pca_whitener(x, dims):
+    mean = x.mean(0)
+    xc = x - mean
+    cov = (xc.T @ xc / (len(x) - 1)).double()
+    eigval, eigvec = torch.linalg.eigh(cov)
+    eigval, eigvec = eigval.flip(0)[:dims], eigvec.flip(1)[:, :dims]  # largest first
+    return mean, (eigvec / eigval.sqrt()).float()
 
 
 REPRESENTATIONS = {

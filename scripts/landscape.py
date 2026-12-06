@@ -21,15 +21,19 @@ SPACES = {
     "vjepa_mean": "V-JEPA 2 (mean-pooled)",
     "vjepa_mean_std": "V-JEPA 2 (mean-pooled, standardized dims)",
     "vjepa_mean_cos": "V-JEPA 2 (mean-pooled, cosine distance)",
+    "vjepa_mean_white": "V-JEPA 2 (mean-pooled, PCA-whitened)",
     "vjepa_grid": "V-JEPA 2 (4×4 grid)",
+    "vjepa_learned": "V-JEPA 2 + learned goal distance",
     "pixels": "raw pixels (current frame)",
     "trig": "true state: (cos θ, sin θ, θ̇/8)",
     "angle": "true state: (θ/π, θ̇/8)",
 }
-HEATMAPS = ("vjepa_mean", "pixels", "trig", "angle")
+HEATMAPS = ("vjepa_mean", "vjepa_learned", "pixels", "trig", "angle")
 # spaces that use the planner's own goal metrics: space -> (representation, metric)
 PLANNER_METRICS = {
     "vjepa_mean": ("r2", "vjepa"),
+    "vjepa_mean_white": ("r2", "vjepa_white"),
+    "vjepa_learned": ("r2", "learned"),
     "trig": ("r1", "trig"),
     "angle": ("r1", "angle"),
 }
