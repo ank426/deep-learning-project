@@ -2,6 +2,7 @@
 #   r0: true state + real physics
 #   r1: true state + learned world model
 #   r2: frozen V-JEPA 2 features + learned world model
+#   r3: CNN trained from scratch + learned world model
 
 from functools import cached_property
 from pathlib import Path
@@ -20,7 +21,7 @@ from proj.envs import (
     state_features,
     trig_to_state,
 )
-from proj.models import load_checkpoint, world_model_from
+from proj.models import load_checkpoint, restore, world_model_from
 from proj.probes import fit_state_probe, targets_to_state
 
 MODELS_DIR = Path("results/models")
@@ -184,6 +185,28 @@ class R2LearnedVJEPA(ClipRepresentation):
         return self.goal_features(self.goal_z(), space)
 
 
+class R3ScratchCNN(ClipRepresentation):
+    default_ckpt = "r3.pt"
+
+    def __init__(self, ckpt=None):
+        from proj.cnn import PixelEncoder
+
+        super().__init__(ckpt)
+        self.encoder = restore(PixelEncoder(**self.meta["cnn"]), self._ckpt["encoder"], self.device)
+        self.goal_spaces = {"latent": lambda z: z}
+
+    @torch.no_grad()
+    def encode(self, clips):
+        from proj.cnn import downsample
+
+        return self.encoder(downsample(clips).to(self.device))
+
+    def dataset_z(self):
+        from proj.cnn import encode_pixels, load_pixels
+
+        return encode_pixels(self.encoder, load_pixels(), self.device)
+
+
 def pca_whitener(x, dims):
     mean = x.mean(0)
     xc = x - mean
@@ -197,6 +220,7 @@ REPRESENTATIONS = {
     "r0": R0TrueDynamics,
     "r1": R1LearnedState,
     "r2": R2LearnedVJEPA,
+    "r3": R3ScratchCNN,
 }
 
 

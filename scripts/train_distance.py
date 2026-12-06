@@ -3,6 +3,7 @@
 # reached later), no rewards, actions or true states.
 #   uv run python scripts/train_distance.py --repr r1   (~30 s)
 #   uv run python scripts/train_distance.py --repr r2   (~1 min on gpu)
+#   uv run python scripts/train_distance.py --repr r3   (~1 min on gpu)
 
 import argparse
 import json
@@ -21,7 +22,7 @@ NET = {"hidden": 512, "layers": 3}
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--repr", choices=["r1", "r2"], required=True)
+    p.add_argument("--repr", choices=["r1", "r2", "r3"], required=True)
     p.add_argument("--ckpt", type=Path, help="world model checkpoint, defaults to <repr>.pt")
     p.add_argument("--steps", type=int, default=DistanceConfig.steps)
     p.add_argument("--expectile", type=float, default=DistanceConfig.expectile)

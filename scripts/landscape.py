@@ -24,16 +24,18 @@ SPACES = {
     "vjepa_mean_white": "V-JEPA 2 (mean-pooled, PCA-whitened)",
     "vjepa_grid": "V-JEPA 2 (4×4 grid)",
     "vjepa_learned": "V-JEPA 2 + learned goal distance",
+    "cnn_latent": "scratch CNN latent (R3, trained with reward)",
     "pixels": "raw pixels (current frame)",
     "trig": "true state: (cos θ, sin θ, θ̇/8)",
     "angle": "true state: (θ/π, θ̇/8)",
 }
-HEATMAPS = ("vjepa_mean", "vjepa_learned", "pixels", "trig", "angle")
+HEATMAPS = ("vjepa_mean", "vjepa_learned", "cnn_latent", "pixels", "trig", "angle")
 # spaces that use the planner's own goal metrics: space -> (representation, metric)
 PLANNER_METRICS = {
     "vjepa_mean": ("r2", "vjepa"),
     "vjepa_mean_white": ("r2", "vjepa_white"),
     "vjepa_learned": ("r2", "learned"),
+    "cnn_latent": ("r3", "latent"),
     "trig": ("r1", "trig"),
     "angle": ("r1", "angle"),
 }
@@ -41,7 +43,7 @@ PLANNER_METRICS = {
 
 class Landscape:
     def __init__(self):
-        self.reps = {name: make_representation(name) for name in ("r1", "r2")}
+        self.reps = {name: make_representation(name) for name in ("r1", "r2", "r3")}
         self.metrics = {
             space: make_goal_metric(self.reps[rep], metric)
             for space, (rep, metric) in PLANNER_METRICS.items()
@@ -54,12 +56,16 @@ class Landscape:
     @torch.no_grad()
     def distances(self, states):
         out = {k: [] for k in SPACES}
-        r1, r2 = self.reps["r1"], self.reps["r2"]
+        r1, r2, r3 = self.reps["r1"], self.reps["r2"], self.reps["r3"]
         for j in range(0, len(states), BATCH):
             batch = states[j : j + BATCH]
             clips = clips_at(batch)  # render in batches, all of them at once is too much memory
             f = r2.encoder.encode(clips)
-            z = {"r1": r1.embed_states(batch), "r2": r2.wm.normalize(f["mean"])}
+            z = {
+                "r1": r1.embed_states(batch),
+                "r2": r2.wm.normalize(f["mean"]),
+                "r3": r3.encode(clips),
+            }
 
             for space, (rep, _) in PLANNER_METRICS.items():
                 out[space].append(self.metrics[space](z[rep][:, None])[:, 0])

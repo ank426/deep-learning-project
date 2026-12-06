@@ -1,5 +1,6 @@
 import torch
 
+from proj.cnn import SIZE, PixelEncoder, downsample, window_clips
 from proj.goals import DemoTracking, FeatureL1
 from proj.models import GoalDistance
 from proj.planning import goal_distance_cost
@@ -42,3 +43,13 @@ def test_goal_distance_learns_chain():
     train_goal_distance(net, z, torch.arange(6), torch.arange(6, 8), cfg, log=lambda _: None)
     d = net.distance(z[0], z[0, -1:]).detach()
     assert d[0] > d[10] > d[18]
+
+
+def test_pixel_encoder_shapes():
+    frames = torch.randint(0, 255, (2, 7, 256, 256, 3), dtype=torch.uint8)
+    pixels = downsample(frames)
+    assert pixels.shape == (2, 7, SIZE, SIZE, 3) and pixels.dtype == torch.uint8
+    clips = window_clips(pixels, torch.tensor([0, 1]), torch.tensor([0, 2]), length=3)
+    assert clips.shape == (2, 4, 2, SIZE, SIZE, 3)
+    assert torch.equal(clips[1, 2, 0], pixels[1, 4])  # clip for state t+2 starts at frame t+2
+    assert PixelEncoder(z_dim=16, width=8)(clips[:, 0]).shape == (2, 16)
