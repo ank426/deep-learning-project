@@ -11,6 +11,7 @@ import numpy as np
 import torch
 
 from proj.data import load_features, load_transitions
+from proj.device import DEVICE
 from proj.envs import (
     UPRIGHT_STATE,
     clip_at,
@@ -25,7 +26,6 @@ from proj.models import load_checkpoint, restore, world_model_from
 from proj.probes import fit_state_probe, targets_to_state
 
 MODELS_DIR = Path("results/models")
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 
 def raw_dataset_z(repr_name, features="mean"):
@@ -210,10 +210,10 @@ class R3ScratchCNN(ClipRepresentation):
 def pca_whitener(x, dims):
     mean = x.mean(0)
     xc = x - mean
-    cov = (xc.T @ xc / (len(x) - 1)).double()
+    cov = (xc.T @ xc / (len(x) - 1)).cpu().double()  # mps doesn't support float64
     eigval, eigvec = torch.linalg.eigh(cov)
     eigval, eigvec = eigval.flip(0)[:dims], eigvec.flip(1)[:, :dims]  # largest first
-    return mean, (eigvec / eigval.sqrt()).float()
+    return mean, (eigvec / eigval.sqrt()).float().to(x.device)
 
 
 REPRESENTATIONS = {

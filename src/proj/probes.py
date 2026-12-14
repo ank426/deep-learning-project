@@ -7,6 +7,8 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
+from proj.device import DEVICE
+
 CHUNK = 4096
 STATE_TARGETS = ("cos θ", "sin θ", "θ̇")
 
@@ -54,7 +56,7 @@ def r2_score(pred, y):
 
 
 @torch.no_grad()
-def fit_ridge_cv(x_train, y_train, x_val, y_val, alphas=(1e-1, 1e1, 1e3, 1e4), device="cuda"):
+def fit_ridge_cv(x_train, y_train, x_val, y_val, alphas=(1e-1, 1e1, 1e3, 1e4), device=DEVICE):
     # try a few alphas and keep the one with the best mean val R^2
     x_mean, x_std, y_mean, xtx, xty = normal_equations(x_train, y_train, device)
     eye = torch.eye(xtx.shape[0], device=device)
@@ -81,7 +83,7 @@ def angle_error(a, b):
     return (torch.remainder(a - b + np.pi, 2 * np.pi) - np.pi).abs()
 
 
-def fit_state_probe(z_raw, states, device="cuda"):
+def fit_state_probe(z_raw, states, device=DEVICE):
     # probe from features (E, T+1, D) to the true state. uses labels, so only for analysis
     from proj.data import split_episodes
 

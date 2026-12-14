@@ -4,6 +4,8 @@
 import torch
 from transformers import AutoModel
 
+from proj.device import DEVICE
+
 MODEL_NAME = "facebook/vjepa2-vitl-fpc64-256"
 PATCH_GRID = 16  # 256px / 16px patches
 POOL_GRID = 4
@@ -12,7 +14,7 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
 class VJEPAEncoder:
-    def __init__(self, device="cuda"):
+    def __init__(self, device=DEVICE):
         self.device = device
         self.model = AutoModel.from_pretrained(MODEL_NAME, dtype=torch.float16).to(device).eval()
         self.model.requires_grad_(False)
