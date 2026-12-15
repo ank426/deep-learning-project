@@ -1,6 +1,7 @@
 # Run every state in the dataset through V-JEPA 2 and save the features.
 # The input for state i is the clip frames[i:i+2].
-#   uv run python scripts/encode.py   (~6 min on a 4060)
+#   uv run python scripts/encode.py                     (~6 min on a 4060)
+#   uv run python scripts/encode.py --env mountaincar   (~14 min on an M5 Pro)
 
 import argparse
 from pathlib import Path
@@ -8,16 +9,21 @@ from pathlib import Path
 import numpy as np
 from tqdm import tqdm
 
-from proj.data import DATA_DIR, FEATURES_DIR, episode_paths, load_episode, open_feature
+from proj.data import episode_paths, load_episode, open_feature
+from proj.tasks import TASKS, get_task
 from proj.vjepa import POOL_GRID, VJEPAEncoder
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--data", type=Path, default=DATA_DIR)
-    p.add_argument("--out", type=Path, default=FEATURES_DIR)
+    p.add_argument("--env", choices=list(TASKS), default="pendulum")
+    p.add_argument("--data", type=Path)
+    p.add_argument("--out", type=Path)
     p.add_argument("--batch", type=int, default=64)
     args = p.parse_args()
+    task = get_task(args.env)
+    args.data = args.data or task.data_dir
+    args.out = args.out or task.features_dir
 
     enc = VJEPAEncoder()
     paths = episode_paths(args.data)

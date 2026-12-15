@@ -5,7 +5,7 @@
 # names (the --metric argument):
 #   <space>       L1 in one of the representation's goal spaces, e.g. "vjepa" or "angle"
 #   learned       the learned goal distance (scripts/train_distance.py)
-#   demo:<space>  follow a demo video in <space> instead of a single goal image
+#   demo:<space>  follow a demo video in <space> instead of a single goal image (pendulum only)
 
 from functools import cache, partial
 
@@ -87,6 +87,8 @@ def make_goal_metric(rep, name):
         net = goal_distance_from(load_checkpoint(rep.distance_ckpt, rep.device), rep.device)
         return LearnedDistance(net, rep.goal_z())
     if name.startswith("demo:"):
+        if rep.task.name != "pendulum":
+            raise ValueError("demo tracking only has a pendulum demo")
         features = partial(rep.goal_features, space=name.removeprefix("demo:"))
         return DemoTracking(features, rep.embed_states(demo_states()))
     return FeatureL1(partial(rep.goal_features, space=name), rep.goal(name).to(rep.device))

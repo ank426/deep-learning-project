@@ -1,19 +1,11 @@
 # Run the MPC agent in the real environment and score the episodes.
+# Starts, episode length and what counts as success come from the task.
 
 import time
 
 import numpy as np
 import torch
 
-from proj.envs import (
-    EPISODE_STEPS,
-    HANGING_STATE,
-    NEAR_TOP_STATE,
-    angle_normalize,
-    get_state,
-    make_pendulum,
-    set_state,
-)
 from proj.goals import make_goal_metric
 from proj.planning import CEMConfig, CEMPlanner, goal_distance_cost, reward_cost, value_cost
 from proj.training import TrainConfig
@@ -26,10 +18,7 @@ COSTS = {
     "C": "reward + value",
 }
 GOAL_REDUCE = {"A": "final", "A_sum": "sum", "A_min": "min"}
-FIXED_STARTS = {"hanging": HANGING_STATE, "near_top": NEAR_TOP_STATE}
-STARTS = (*FIXED_STARTS, "random")  # random = gymnasium's normal reset
-UPRIGHT_TOL = 0.3
-SUCCESS_WINDOW = 50  # has to stay upright for the last 50 steps
+RANDOM_START = "random"  # gymnasium's normal reset, the other starts come from the task
 VALUE_GAMMA = TrainConfig.gamma
 
 
@@ -42,7 +31,8 @@ class Controller:
             self.metric_name = metric or next(iter(rep.goal_spaces))
         self.metric = make_goal_metric(rep, self.metric_name) if self.metric_name else None
         cost_fn = make_cost(cost, rep, self.metric)
-        cfg = CEMConfig(horizon=horizon)
+        high = rep.task.action_high
+        cfg = CEMConfig(horizon=horizon, action_low=-high, action_high=high, init_std=high / 2)
         self.planner = CEMPlanner(cfg, rep.step, cost_fn, device=rep.device, seed=seed)
 
     def reset(self, env):
@@ -68,44 +58,42 @@ def make_cost(name, rep, metric):
     raise ValueError(name)
 
 
+def starts(task):
+    return (*task.starts, RANDOM_START)
+
+
 def run_episode(ctrl, start, seed, record=False):
-    env = make_pendulum(seed=seed)
-    if start in FIXED_STARTS:
-        set_state(env, *FIXED_STARTS[start])
+    task = ctrl.rep.task
+    env = task.make_env(seed=seed)
+    if start != RANDOM_START:
+        task.set_state(env, *task.starts[start])
     ctrl.reset(env)
 
     states, plan_times, frames = [], [], []
     ret = 0.0
-    for _ in range(EPISODE_STEPS):
-        states.append(get_state(env))
+    for _ in range(task.episode_steps):
+        states.append(task.get_state(env))
         if record:
             frames.append(env.render())
         t0 = time.perf_counter()
         a = ctrl.act(env)
         plan_times.append(time.perf_counter() - t0)
-        _, r, *_ = env.step(a.cpu().numpy().astype(np.float32))
-        ret += float(r)
+        ret += task.env_step(env, float(a.cpu()[0]))
     env.close()
 
-    thetas = angle_normalize(np.array(states)[:, 0])
-    upright = np.abs(thetas) < UPRIGHT_TOL
-    never_falls = np.flip(np.cumprod(np.flip(upright)))  # upright from this step to the end
     out = {
         "return": ret,
-        "success": bool(upright[-SUCCESS_WINDOW:].all()),
-        "swing_up_step": int(np.argmax(never_falls)) if never_falls.any() else None,
         "step_ms": 1000 * float(np.mean(plan_times)),
-        "max_height": float(np.max(np.cos(thetas))),
-        "thetas": np.round(thetas, 3).tolist(),
+        **task.episode_stats(np.array(states)),
     }
     if record:
         out["frames"] = np.stack(frames)
     return out
 
 
-def summarize(episodes):
+def summarize(episodes, progress_key="max_height"):
     out = {}
-    for k in ("return", "step_ms", "max_height"):
+    for k in ("return", "step_ms", progress_key):
         out[f"{k}_mean"] = float(np.mean([e[k] for e in episodes]))
     out["return_std"] = float(np.std([e["return"] for e in episodes]))
     out["success_rate"] = float(np.mean([e["success"] for e in episodes]))
@@ -121,6 +109,6 @@ def evaluate(rep, cost, horizon, start, episodes, metric=None):
         "horizon": horizon,
         "start": start,
         "metric": ctrl.metric_name,
-        **summarize(eps),
+        **summarize(eps, rep.task.progress_key),
         "episodes": eps,
     }
