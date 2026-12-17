@@ -62,19 +62,17 @@ def starts(task):
     return (*task.starts, RANDOM_START)
 
 
-def run_episode(ctrl, start, seed, record=False):
+def run_episode(ctrl, start, seed):
     task = ctrl.rep.task
     env = task.make_env(seed=seed)
     if start != RANDOM_START:
         task.set_state(env, *task.starts[start])
     ctrl.reset(env)
 
-    states, plan_times, frames = [], [], []
+    states, plan_times = [], []
     ret = 0.0
     for _ in range(task.episode_steps):
         states.append(task.get_state(env))
-        if record:
-            frames.append(env.render())
         t0 = time.perf_counter()
         a = ctrl.act(env)
         plan_times.append(time.perf_counter() - t0)
@@ -86,8 +84,6 @@ def run_episode(ctrl, start, seed, record=False):
         "step_ms": 1000 * float(np.mean(plan_times)),
         **task.episode_stats(np.array(states)),
     }
-    if record:
-        out["frames"] = np.stack(frames)
     return out
 
 

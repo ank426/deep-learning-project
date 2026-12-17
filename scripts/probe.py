@@ -9,6 +9,7 @@ import numpy as np
 import torch
 
 from proj.data import load_features, load_transitions, split_episodes
+from proj.device import DEVICE
 from proj.probes import STATE_TARGETS, angle_error, fit_ridge_cv, state_targets, targets_to_state
 
 
@@ -38,7 +39,11 @@ def main():
         }
         print(name, json.dumps(results[name], ensure_ascii=False))
         del x, x_tr, x_val, probe
-        torch.cuda.empty_cache()  # grid probe uses a lot of memory
+        # the grid probe uses a lot of memory
+        if DEVICE == "cuda":
+            torch.cuda.empty_cache()
+        elif DEVICE == "mps":
+            torch.mps.empty_cache()
 
     out = Path("results/probes.json")
     out.parent.mkdir(parents=True, exist_ok=True)
