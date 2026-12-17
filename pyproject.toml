@@ -6,7 +6,7 @@ readme = "README.md"
 authors = [
     { name = "Ankit Avinash" },
     { name = "Yashas Raman" },
-    { name = "Yesica Melgar" },
+    { name = "Yesica Menjivar" },
 ]
 requires-python = ">=3.14,<3.15"
 dependencies = [
